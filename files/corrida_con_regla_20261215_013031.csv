@@ -1,3 +1,0 @@
-fecha,caso,seq,latencia_s,modo_pedido,modo_aplicado,riesgo_pred,p_riesgo,grados,nserv,E_pred_J,energia_J,pico_mA,prom_mA,vmin_V,dur_ms,fin_base,fin_hombro,fin_codo,fin_muneca,fin_giro,fin_pinza
-2026-12-15 01:34:35,con_regla,5,3.64,directo,directo,0,0.0,30,1,1.615,1.332366643,474.2,270.772044,3.74,1186,90,60,90,90,90,90
-2026-12-15 01:34:37,con_regla,6,2.65,seguro,seguro,1,1.0,30,1,1.615,1.486722229,454.3,274.4277775,3.832,1303,90,90,90,90,90,90

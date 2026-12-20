@@ -1,0 +1,7 @@
+fecha,caso,seq,latencia_s,modo_pedido,modo_aplicado,riesgo_pred,p_riesgo,grados,nserv,E_pred_J,energia_J,pico_mA,prom_mA,vmin_V,dur_ms,fin_base,fin_hombro,fin_codo,fin_muneca,fin_giro,fin_pinza,parado
+2026-12-20 03:47:31,con_regla,1,3.01,directo,directo,0,0.2,75,2,2.953,3.664,894.9,313.7,1.85,2708,30,75,90,90,90,90,0
+2026-12-20 03:47:34,con_regla,2,3.68,seguro,seguro,1,0.6,75,2,2.953,4.833,1128.9,318.3,1.91,3528,90,90,90,90,90,90,0
+2026-12-20 03:47:41,con_regla,3,6.14,seguro,seguro,1,1.0,130,3,4.588,8.27,857.8,315.8,1.38,5992,150,100,30,90,90,90,0
+2026-12-20 03:47:47,con_regla,4,6.07,seguro,seguro,1,0.6,130,3,4.588,19.272,1424.1,818.7,2.18,5966,90,90,90,90,90,90,0
+2026-12-20 03:47:55,con_regla,5,8.06,seguro,seguro,1,1.0,180,3,6.074,7.631,455.3,240.7,1.06,7980,90,90,90,170,150,130,0
+2026-12-20 03:48:03,con_regla,6,8.29,seguro,seguro,1,1.0,180,3,6.074,9.718,461.2,282.7,1.24,7968,90,90,90,90,90,90,0

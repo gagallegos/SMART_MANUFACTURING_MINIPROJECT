@@ -1,0 +1,592 @@
+[
+    {
+        "id": "tab1",
+        "type": "tab",
+        "label": "Brazo y gestos",
+        "disabled": false,
+        "info": ""
+    },
+    {
+        "id": "in_gest",
+        "type": "mqtt in",
+        "z": "tab1",
+        "name": "Gestos (Pi)",
+        "topic": "rob_arm/gestures",
+        "qos": "0",
+        "datatype": "auto-detect",
+        "broker": "broker1",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 180,
+        "y": 320,
+        "wires": [
+            [
+                "dbg_in",
+                "map"
+            ]
+        ]
+    },
+    {
+        "id": "dbg_in",
+        "type": "debug",
+        "z": "tab1",
+        "name": "Gesto recibido",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 360,
+        "y": 280,
+        "wires": []
+    },
+    {
+        "id": "map",
+        "type": "function",
+        "z": "tab1",
+        "name": "Gesto -> comando (IA/directo)",
+        "func": "// ===== 1) Sacar el nombre del gesto (texto plano o JSON) =====\nlet g = msg.payload;\nif (Buffer.isBuffer(g)) g = g.toString();\nif (typeof g === 'string') {\n    try { const o = JSON.parse(g); if (o && typeof o === 'object') g = o; } catch (e) {}\n}\nif (g && typeof g === 'object') {\n    g = g.gesture || g.gesto || g.label || g.class || g.name || '';\n}\ng = String(g).trim().toLowerCase();\nif (g === '') return null;\n\n// ===== 2) TABLA gesto -> comando (varios servos juntos con coma; lista = secuencia) =====\n// 'palm' (paro) y 'fist' (sigue) NO van aqui: se tratan en el paso 4.\nconst BLOQUEAR_EN_PARO = true;     // true: tras un paro, solo 'fist' mueve el brazo\nconst MAPA = {\n    'ok':          'base90,hombro90,codo90,muneca90,giro90,pinza90',\n    'one finger':  'giro150',\n    'victoria':    'giro30',\n    'like':        'muneca120',\n    'loser':       'muneca30',\n    'left':        'base20',\n    'right':       'base160',\n    'tree finger': 'codo45',\n    'four finger': 'codo120',\n    'down':        'hombro100',\n    'liu': [\n        { cmd: 'hombro90,codo90,muneca90,base90,pinza90,giro90', espera: 1000 },\n        { cmd: 'base20', espera: 1000 },\n        { cmd: 'hombro80', espera: 2000 },\n        { cmd: 'codo180,muneca170', espera: 2000 },\n        { cmd: 'pinza145', espera: 2000 },\n        { cmd: 'hombro100,codo150', espera: 1000 },\n        { cmd: 'base160', espera: 2000 },\n        { cmd: 'hombro80', espera: 1000 },\n        { cmd: 'codo180', espera: 1000 },\n        { cmd: 'pinza90' , espera: 1000},\n        { cmd: 'hombro90', espera: 1000 },\n        { cmd: 'codo90,muneca90,base90', espera: 1000 }\n    ],\n    'qi':          'hombro90,codo160',\n    'open clip':   'pinza90',\n    'close clip':  'pinza145',\n    'heart': [\n        { cmd: 'pinza145', espera: 1000 },\n        { cmd: 'pinza90',  espera: 1000 },\n        { cmd: 'pinza145', espera: 1000 },\n        { cmd: 'pinza90',  espera: 1000 },\n        { cmd: 'pinza145', espera: 1000 },\n        { cmd: 'pinza90' }\n    ],\n    'left gun':    'hombro80,codo180,muneca170',\n    'right gun':   ''\n};\n\nconst MIN_MS = 300;\n// Ruta de los movimientos: IA ON -> rob_arm/ai (brazo_pc.py --gestos pasa por el KNN); OFF -> directo al ESP32.\n// El PARO siempre va directo a rob_arm/control.\nconst RUTA = () => global.get('ai') ? 'rob_arm/ai' : 'rob_arm/control';\n// Modos de la interfaz: en libre / camara / inicio la Pi no usa este mapa (libre ya manda directo).\nconst MODO = global.get('modo');\nif (MODO === 'libre' || MODO === 'camara' || MODO === 'inicio') return null;\nconst ahora = Date.now();\nconst cortarSecuencia = () => { (context.get('timers') || []).forEach(clearTimeout); context.set('timers', []); };\n\n// ===== 3) Anti-repeticion de tiempo (vale para todos) =====\nif (ahora - (context.get('t') || 0) < MIN_MS) return null;\n\n// ===== 4) Gestos especiales: PARO (palm) y SIGUE (fist) =====\nif (g === 'palm') {\n    cortarSecuencia();\n    global.set('pausa', true);\n    context.set('t', ahora); context.set('ultimo', g);\n    node.status({fill:'red', shape:'dot', text:'palm -> PARO'});\n    return { topic: 'rob_arm/control', payload: 'paro' };\n}\nif (g === 'fist') {\n    const obj = global.get('objetivos') || {};\n    const cmd = Object.keys(obj).map(k => k + obj[k]).join(',');\n    global.set('pausa', false);\n    context.set('t', ahora); context.set('ultimo', g);\n    if (!cmd) { node.status({fill:'yellow', shape:'ring', text:'fist: nada que continuar'}); return null; }\n    node.status({fill:'green', shape:'dot', text:'fist -> sigue: ' + cmd});\n    return { topic: RUTA(), payload: cmd };     // reenvia el destino de cada servo\n}\n\n// ===== 5) Resto de gestos =====\nif (BLOQUEAR_EN_PARO && global.get('pausa')) {\n    node.status({fill:'red', shape:'ring', text:'en PARO: haz fist (' + g + ' ignorado)'});\n    return null;\n}\nif (g === context.get('ultimo')) return null;          // mismo gesto: no repetir\ncontext.set('ultimo', g);\nconst accion = MAPA[g];\nif (!accion) {\n    node.status({fill:'yellow', shape:'ring', text:'sin accion: ' + g});\n    return null;\n}\ncontext.set('t', ahora);\ncortarSecuencia();                                      // un gesto nuevo corta la secuencia anterior\n\nif (typeof accion === 'string') {\n    node.status({fill:'green', shape:'dot', text: g + ' -> ' + accion});\n    return { topic: RUTA(), payload: accion };\n}\nnode.status({fill:'blue', shape:'dot', text: g + ' -> secuencia (' + accion.length + ' pasos)'});\nconst timers = [];\nlet t = 0;\naccion.forEach(paso => {\n    timers.push(setTimeout(() => {\n        if (BLOQUEAR_EN_PARO && global.get('pausa')) return;   // paro a mitad de secuencia\n        node.send({ topic: RUTA(), payload: paso.cmd });\n    }, t));\n    t += paso.espera || 0;\n});\ncontext.set('timers', timers);\nreturn null;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 370,
+        "y": 360,
+        "wires": [
+            [
+                "out_arm",
+                "dbg_out"
+            ]
+        ]
+    },
+    {
+        "id": "out_arm",
+        "type": "mqtt out",
+        "z": "tab1",
+        "name": "Brazo (usa msg.topic)",
+        "topic": "",
+        "qos": "0",
+        "retain": "false",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "broker1",
+        "x": 600,
+        "y": 400,
+        "wires": []
+    },
+    {
+        "id": "dbg_out",
+        "type": "debug",
+        "z": "tab1",
+        "name": "Comando enviado",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 610,
+        "y": 320,
+        "wires": []
+    },
+    {
+        "id": "in_status",
+        "type": "mqtt in",
+        "z": "tab1",
+        "name": "Estado del brazo",
+        "topic": "rob_arm/status",
+        "qos": "0",
+        "datatype": "auto-detect",
+        "broker": "broker1",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 160,
+        "y": 440,
+        "wires": [
+            [
+                "dbg_status"
+            ]
+        ]
+    },
+    {
+        "id": "dbg_status",
+        "type": "debug",
+        "z": "tab1",
+        "name": "Estado ESP32",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 600,
+        "y": 480,
+        "wires": []
+    },
+    {
+        "id": "81c3a6ac6e9d0494",
+        "type": "inject",
+        "z": "tab1",
+        "name": "codo10",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "codo10",
+        "payloadType": "str",
+        "x": 1010,
+        "y": 260,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "60eefdcdf6c372b0",
+        "type": "inject",
+        "z": "tab1",
+        "name": "Home (todo a 90)",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "base90,hombro90,codo90,muneca90,giro90,pinza90",
+        "payloadType": "str",
+        "x": 1020,
+        "y": 440,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "9ea5014812ce361d",
+        "type": "inject",
+        "z": "tab1",
+        "name": "Base 120",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "base120",
+        "payloadType": "str",
+        "x": 1020,
+        "y": 300,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "85ceb8287808d8a9",
+        "type": "inject",
+        "z": "tab1",
+        "name": "Base 80",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "base80",
+        "payloadType": "str",
+        "x": 1020,
+        "y": 340,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "683b3974f93ab285",
+        "type": "inject",
+        "z": "tab1",
+        "name": "codo40",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "codo40",
+        "payloadType": "str",
+        "x": 1010,
+        "y": 380,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "e1286569c3d9b5cd",
+        "type": "mqtt in",
+        "z": "tab1",
+        "name": "Conf de velocidad",
+        "topic": "rob_arm/config",
+        "qos": "0",
+        "datatype": "auto-detect",
+        "broker": "broker1",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 150,
+        "y": 540,
+        "wires": [
+            [
+                "dbg_status"
+            ]
+        ]
+    },
+    {
+        "id": "98d92114aa50ed8a",
+        "type": "mqtt in",
+        "z": "tab1",
+        "name": "",
+        "topic": "rob_arm/control",
+        "qos": "0",
+        "datatype": "auto-detect",
+        "broker": "broker1",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 160,
+        "y": 160,
+        "wires": [
+            [
+                "7875603813ef9bee"
+            ]
+        ]
+    },
+    {
+        "id": "7875603813ef9bee",
+        "type": "function",
+        "z": "tab1",
+        "name": "Recordar objetivos",
+        "func": "// \"Recordar objetivos\": escucha rob_arm/control (sin salida). Guarda hacia donde va cada servo y si hay PARO.\nconst RANGOS = { base:[0,180], hombro:[20,150], codo:[0,180], muneca:[10,180], giro:[0,180], pinza:[20,150] };\nlet txt = msg.payload;\nif (Buffer.isBuffer(txt)) txt = txt.toString();\ntxt = String(txt).trim().replace(/^\"|\"$/g, '').toLowerCase();\n\nconst tokens = txt.split(',').map(t => t.replace(/\\s+/g, ''));\nif (tokens.includes('paro')) {                       // el firmware congela todo al ver 'paro'\n    global.set('pausa', true);\n    node.status({fill:'red', shape:'dot', text:'PARO'});\n    return null;\n}\nconst obj = global.get('objetivos') || {};\ntokens.forEach(t => {\n    const m = t.match(/^([a-z]+)(-?\\d+)$/);\n    if (!m || !RANGOS[m[1]]) return;\n    const a = parseInt(m[2], 10);\n    if (a >= RANGOS[m[1]][0] && a <= RANGOS[m[1]][1]) obj[m[1]] = a;   // fuera de rango: el firmware lo ignora\n});\nglobal.set('objetivos', obj);\nnode.status({fill:'green', shape:'ring', text:Object.keys(obj).map(k => k + obj[k]).join(',')});\nreturn null;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 370,
+        "y": 160,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "141427a7b2eb1a7c",
+        "type": "mqtt in",
+        "z": "tab1",
+        "name": "Comandos por IA",
+        "topic": "rob_arm/ai",
+        "qos": "0",
+        "datatype": "auto-detect",
+        "broker": "broker1",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 140,
+        "y": 640,
+        "wires": [
+            [
+                "7875603813ef9bee"
+            ]
+        ]
+    },
+    {
+        "id": "broker1",
+        "type": "mqtt-broker",
+        "name": "Mosquitto local",
+        "broker": "192.168.0.164",
+        "port": "1883",
+        "clientid": "nodered",
+        "autoConnect": true,
+        "usetls": false,
+        "protocolVersion": "4",
+        "keepalive": "60",
+        "cleansession": true,
+        "autoUnsubscribe": true,
+        "birthTopic": "",
+        "birthQos": "0",
+        "birthPayload": "",
+        "birthMsg": {},
+        "closeTopic": "",
+        "closeQos": "0",
+        "closePayload": "",
+        "closeMsg": {},
+        "willTopic": "",
+        "willQos": "0",
+        "willPayload": "",
+        "willMsg": {},
+        "userProps": "",
+        "sessionExpiry": ""
+    },
+    {
+        "id": "in_modo",
+        "type": "mqtt in",
+        "z": "tab1",
+        "name": "Modo (interfaz)",
+        "topic": "rob_arm/modo",
+        "qos": "0",
+        "datatype": "auto-detect",
+        "broker": "broker1",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 160,
+        "y": 720,
+        "wires": [
+            [
+                "fn_modo"
+            ]
+        ]
+    },
+    {
+        "id": "fn_modo",
+        "type": "function",
+        "z": "tab1",
+        "name": "Guardar modo",
+        "func": "let v=msg.payload; if(Buffer.isBuffer(v)) v=v.toString();\nv=String(v).trim().toLowerCase();\nglobal.set('modo',v);\nnode.status({fill:'blue',shape:'dot',text:'modo: '+v});\nreturn null;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 370,
+        "y": 720,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "in_camobj",
+        "type": "mqtt in",
+        "z": "tab1",
+        "name": "Objetivo camara (interfaz)",
+        "topic": "rob_arm/camara/objetivo",
+        "qos": "0",
+        "datatype": "auto-detect",
+        "broker": "broker1",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 180,
+        "y": 780,
+        "wires": [
+            [
+                "fn_camobj"
+            ]
+        ]
+    },
+    {
+        "id": "fn_camobj",
+        "type": "function",
+        "z": "tab1",
+        "name": "Guardar objetivo",
+        "func": "let v=msg.payload; if(Buffer.isBuffer(v)) v=v.toString();\ntry{ if(typeof v==='string') v=JSON.parse(v);}catch(e){return null;}\nglobal.set('camobj',v);\nnode.status({fill:v.activo?'green':'yellow',shape:'dot',text:v.tapa+' -> '+v.caja+(v.activo?'':' (pausa)')});\nreturn null;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 390,
+        "y": 780,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "inj_ai_on",
+        "type": "inject",
+        "z": "tab1",
+        "name": "IA: ON (via KNN)",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "true",
+        "payloadType": "str",
+        "x": 160,
+        "y": 860,
+        "wires": [
+            [
+                "fn_ai"
+            ]
+        ]
+    },
+    {
+        "id": "inj_ai_off",
+        "type": "inject",
+        "z": "tab1",
+        "name": "IA: OFF (directo)",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "false",
+        "payloadType": "str",
+        "x": 160,
+        "y": 900,
+        "wires": [
+            [
+                "fn_ai"
+            ]
+        ]
+    },
+    {
+        "id": "in_ai_sw",
+        "type": "mqtt in",
+        "z": "tab1",
+        "name": "Interruptor IA (MQTT)",
+        "topic": "rob_arm/ai/modo",
+        "qos": "0",
+        "datatype": "auto-detect",
+        "broker": "broker1",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 170,
+        "y": 940,
+        "wires": [
+            [
+                "fn_ai"
+            ]
+        ]
+    },
+    {
+        "id": "fn_ai",
+        "type": "function",
+        "z": "tab1",
+        "name": "Fijar IA",
+        "func": "let v=msg.payload; if(Buffer.isBuffer(v)) v=v.toString();\nv=String(v).trim().toLowerCase();\nconst on=(v==='true'||v==='1'||v==='on'||v==='ia');\nglobal.set('ai',on);\nnode.status({fill:on?'green':'grey',shape:'dot',text:on?'IA ON: gestos -> rob_arm/ai':'IA OFF: gestos -> rob_arm/control'});\nreturn null;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 390,
+        "y": 900,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "in_cam",
+        "type": "mqtt in",
+        "z": "tab1",
+        "name": "Vision XIAO (resultado)",
+        "topic": "rob_arm/camara/resultado",
+        "qos": "0",
+        "datatype": "auto-detect",
+        "broker": "broker1",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 170,
+        "y": 1000,
+        "wires": [
+            [
+                "fn_cam",
+                "dbg_cam"
+            ]
+        ]
+    },
+    {
+        "id": "dbg_cam",
+        "type": "debug",
+        "z": "tab1",
+        "name": "Vision recibida",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 400,
+        "y": 960,
+        "wires": []
+    },
+    {
+        "id": "fn_cam",
+        "type": "function",
+        "z": "tab1",
+        "name": "Seguir color (base)",
+        "func": "// SEGUIMIENTO DE COLOR (base apunta al objeto). Formato ASUMIDO del XIAO (ajustalo cuando lo tengas):\n//   {\"ok\":true,\"color\":\"rojo\",\"centro\":[x,y],\"radio\":r}   en rob_arm/camara/resultado\nconst ANCHO = 320;        // ancho de la imagen en px (ASUMIDO)\nconst ZONA_MUERTA = 15;   // px de error que se ignoran\nconst GANANCIA = 0.05;    // grados por px de error\nconst PASO_MAX = 5;       // grados maximos por correccion\nconst SIGNO = -1;         // si la base se aleja del objeto, cambialo a 1\nconst MIN_MS = 600;       // un comando cada 0.6 s\nconst USAR_IA = false;    // true: las correcciones tambien pasan por el KNN (rob_arm/ai)\n\nlet r = msg.payload;\nif (Buffer.isBuffer(r)) r = r.toString();\ntry { if (typeof r === 'string') r = JSON.parse(r); } catch (e) { return null; }\nconst obj = global.get('camobj');\nif (global.get('modo') !== 'camara' || !obj || !obj.activo) return null;\nif (global.get('pausa')) return null;\nif (!r || !r.ok || !Array.isArray(r.centro)) return null;\nif (String(r.color || r.tapa || '').toLowerCase() !== String(obj.tapa).toLowerCase()) return null;\n\nconst ahora = Date.now();\nif (ahora - (context.get('t') || 0) < MIN_MS) return null;\nconst err = r.centro[0] - ANCHO / 2;\nif (Math.abs(err) < ZONA_MUERTA) { node.status({fill:'green',shape:'dot',text:'centrado'}); return null; }\nconst paso = Math.max(-PASO_MAX, Math.min(PASO_MAX, Math.round(SIGNO * err * GANANCIA)));\nconst o = global.get('objetivos') || {};\nconst base = Math.max(0, Math.min(180, (o.base !== undefined ? o.base : 90) + paso));\ncontext.set('t', ahora);\nnode.status({fill:'blue',shape:'dot',text:'err '+err+'px -> base'+base});\nreturn { topic: USAR_IA ? 'rob_arm/ai' : 'rob_arm/control', payload: 'base' + base };",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 420,
+        "y": 1000,
+        "wires": [
+            [
+                "out_arm"
+            ]
+        ]
+    }
+]

@@ -1,6 +1,6 @@
 """Analisis completo (Python). Uso: python analisis.py   (junto a movimientos3.csv y corriente2.csv)
 Salida: figuras3/*.png y metricas.json. Split cronologico: entrena 5+13 dic, prueba 14 dic."""
-import json, numpy as np, pandas as pd, matplotlib; matplotlib.use("Agg")
+import os, json, numpy as np, pandas as pd, matplotlib; matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.linear_model import LogisticRegression
@@ -10,6 +10,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import confusion_matrix, precision_recall_fscore_support, roc_auc_score
 J = ["base", "hombro", "codo", "muneca", "giro", "pinza"]; V_RIESGO = 3.9
+os.makedirs("figuras3", exist_ok=True)
 plt.rcParams.update({"font.size": 11, "axes.spines.top": False, "axes.spines.right": False, "axes.grid": True, "grid.alpha": .25, "figure.dpi": 150})
 BL, OR, GR = "#0072B2", "#D55E00", "#6b7280"
 
