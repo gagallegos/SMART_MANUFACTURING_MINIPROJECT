@@ -1,3 +1,8 @@
+
+# Files
+## Pio
+Code for the interface and gesture recognition
+
 # Changing brokers
 
 Rule: **ESP32, Node-RED, brazo_pc.py, and the dashboard use the SAME broker and the SAME prefix.**
