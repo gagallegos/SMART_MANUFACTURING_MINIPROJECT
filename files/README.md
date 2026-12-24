@@ -1,7 +1,15 @@
 
 # Files
-## Pio
+
+## Figuras3
+Images of the analysis of the ML
+
+## nuevo
+Main file for the code of the ML
+
+## Pi
 Code for the interface and gesture recognition
+
 
 # Changing brokers
 
