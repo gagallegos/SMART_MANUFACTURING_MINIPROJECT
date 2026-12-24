@@ -36,10 +36,10 @@ th:first-child,td:first-child{text-align:left}.r{color:var(--bad);font-weight:60
 <header><h1>Brazo robótico · decisión de la IA en vivo</h1>
 <div><span class="chip" id="st">desconectado</span></div></header>
 <form id="cfg" class="card" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
- <label>Broker (WebSocket) <input id="fbroker" size="34" placeholder="wss://broker.hivemq.com:8884/mqtt"></label>
+ <label>Broker (WebSocket) <input id="fbroker" size="34" placeholder="ws://172.20.10.3:8000"></label>
  <label>Prefijo <input id="fprefijo" size="26"></label>
  <button>Conectar</button>
- <button type="button" data-b="wss://broker.hivemq.com:8884/mqtt">HiveMQ público</button>
+ <button type="button" data-b="ws://172.20.10.3:9001">HiveMQ público</button>
  <button type="button" data-b="ws://192.168.0.164:9001">Mi Mosquitto</button>
  <span class="muted" id="hint"></span></form>
 

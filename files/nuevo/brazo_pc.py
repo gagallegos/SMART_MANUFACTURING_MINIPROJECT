@@ -17,7 +17,7 @@ from sklearn.neighbors import KNeighborsClassifier
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-BROKER = os.environ.get("BROKER", "192.168.0.164")   # host[:puerto]; --broker lo cambia. Publico: NO mandes secretos
+BROKER = os.environ.get("BROKER", "172.20.10.3")   # host[:puerto]; --broker lo cambia. Publico: NO mandes secretos
 PREFIJO = os.environ.get("PREFIJO", "robarm/brazo01")   # unico por equipo; --prefijo lo cambia
 J = ["base", "hombro", "codo", "muneca", "giro", "pinza"]
 V_RIESGO = 3.9                               # vmin < 3.9 V = fuente en apuros
@@ -169,7 +169,6 @@ def gestos(cl, args):
         if "paro" in txt.replace(" ", "").split(","):
             while not cola.empty():
                 cola.get_nowait()
-            cl.publish("rob_arm/control", "paro", qos=1)      # el firmware congela los servos donde esten
             cl.publish(f"{PREFIJO}/stop", "1", qos=1)
             print("PARO")
         elif msg.topic == ENTRADA:

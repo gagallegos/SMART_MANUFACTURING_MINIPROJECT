@@ -211,7 +211,7 @@ static uint32_t ultimoSeq    = 0;   // para descartar repetidos de QoS 1
 // Medición de corriente
 static const int      INA_SDA_PIN        = 21;
 static const int      INA_SCL_PIN        = 22;
-static const uint32_t POWER_SAMPLE_MS    = 2;      // 500 muestras/s
+static const uint32_t POWER_SAMPLE_MS    = 5;      // 500 muestras/s
 static const uint32_t LIVE_PUBLISH_MS    = 100;    // corriente y grados en vivo: 10 Hz
 static const float    SHUNT_LIMIT_MV     = 319.0f; // el INA219 satura en ±320 mV de shunt
 static const uint16_t MQTT_BUFFER_SIZE   = 512;    // el resumen de energía pasa de 256 bytes
@@ -395,7 +395,7 @@ void power_init() {
     Wire.setClock(400000);           // I2C rápido: 3 lecturas por muestra
     powerOk = true;                  // calibración por defecto: 32 V, hasta 3.2 A con shunt de 0.1 ohm
 
-    xTaskCreatePinnedToCore(TaskPower, "Power", 3072, NULL, 2, NULL, 1);
+    xTaskCreatePinnedToCore(TaskPower, "Power", 3072, NULL, 1, NULL, 1);
     Serial.println("[Power] INA219 listo");
 }
 
